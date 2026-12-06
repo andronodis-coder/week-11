@@ -45,6 +45,7 @@
     let enemyBullets = [];
     let enemies = [];
     let particles = [];
+    let healthPickup = null;
     let stars = createStars();
     let state = "ready";
     let lastTime = 0;
@@ -137,10 +138,12 @@
         renderDesignShop();
         document.getElementById("objective-title").textContent =
             state === "playing" ? `DESTROY ${Math.max(0, roundGoal - roundKills)} MORE ${roundGoal - roundKills === 1 ? "PILOT" : "PILOTS"}` :
-                state === "ready" ? "READY FOR LAUNCH?" : "KEEP YOUR EYES UP";
+                state === "pickup" ? "HEALTH DROP INCOMING" :
+                    state === "ready" ? "READY FOR LAUNCH?" : "KEEP YOUR EYES UP";
         document.getElementById("objective-copy").textContent =
             state === "playing" ? `Sector ${sector} · Round ${round} of 5` :
-                state === "ready" ? "Clear every round. Make it out alive." : "Enemy fire is aimed at your position.";
+                state === "pickup" ? "Move under the falling gear to restore up to 25 HP." :
+                    state === "ready" ? "Clear every round. Make it out alive." : "Enemy fire is aimed at your position.";
     }
 
     function renderDesignShop() {
@@ -181,6 +184,7 @@
         round = 1;
         kills = 0;
         roundsCompleted = 0;
+        health = 100 + (upgrades.hull - 1) * 15;
         beginRound();
         state = "playing";
         hideOverlay();
@@ -196,6 +200,7 @@
         enemyBullets = [];
         enemies = [];
         particles = [];
+        healthPickup = null;
         player = {
             x: WIDTH / 2,
             y: HEIGHT * .77,
@@ -206,7 +211,7 @@
             fireCooldown: 0,
             invulnerable: 1.25
         };
-        health = player.maxHealth;
+        health = Math.min(health, player.maxHealth);
         updateHud();
     }
 
@@ -219,12 +224,12 @@
         save();
         updateHud();
         showToast(`${name === "weapon" ? "PULSE CANNON" : name === "engine" ? "ION ENGINE" : "HULL"} UPGRADED`);
-        if (state === "playing" && name === "hull") {
-            player.maxHealth += 15;
+        if (name === "hull" && state !== "gameover" && state !== "victory") {
+            if (player) player.maxHealth += 15;
             health += 15;
             updateHud();
         }
-        if (state === "playing" && name === "engine") player.speed += 35;
+        if ((state === "playing" || state === "pickup") && name === "engine") player.speed += 35;
     }
 
     function buyDesign(id) {
@@ -306,6 +311,10 @@
             particle.life -= dt;
             return particle.life > 0;
         });
+        if (state === "pickup") {
+            updateHealthPickup(dt);
+            return;
+        }
         if (state !== "playing") return;
 
         if (keys.has("a") || keys.has("arrowleft")) player.x -= player.speed * dt;
@@ -389,6 +398,29 @@
         if (state === "playing" && roundKills >= roundGoal && enemies.length === 0) completeRound();
     }
 
+    function updateHealthPickup(dt) {
+        if (keys.has("a") || keys.has("arrowleft")) player.x -= player.speed * dt;
+        if (keys.has("d") || keys.has("arrowright")) player.x += player.speed * dt;
+        player.x = Math.max(28, Math.min(WIDTH - 28, player.x));
+        if (!healthPickup) return;
+
+        healthPickup.y += healthPickup.speed * dt;
+        healthPickup.x = healthPickup.startX + Math.sin(performance.now() / 360) * 20;
+        if (Math.abs(healthPickup.x - player.x) < 31 && Math.abs(healthPickup.y - player.y) < 34) {
+            const restored = Math.min(25, player.maxHealth - health);
+            health = Math.min(player.maxHealth, health + 25);
+            burst(healthPickup.x, healthPickup.y, "#ffe083", 18);
+            healthPickup = null;
+            showToast(restored > 0 ? `+${restored} HP RESTORED` : "HULL ALREADY AT MAX");
+            updateHud();
+            finishRoundTransition();
+        } else if (healthPickup.y > HEIGHT + 24) {
+            healthPickup = null;
+            showToast("HEALTH GEAR MISSED");
+            finishRoundTransition();
+        }
+    }
+
     function takeDamage() {
         const damage = 2 + (sector - 1) * 2 + (round - 1);
         health = Math.max(0, health - damage);
@@ -404,32 +436,49 @@
 
     function completeRound() {
         const reward = 10 + sector * 4 + round * 2;
+        const sectorBonus = round === 5 ? sector * 50 : 0;
         coins += reward;
+        coins += sectorBonus;
         roundsCompleted += 1;
         environmentIndex = roundsCompleted % environments.length;
         if (soundEnabled) tone(720, .2, "sine", .055);
+        save();
+        bullets = [];
+        enemyBullets = [];
+        enemies = [];
+        healthPickup = {
+            x: 45 + Math.random() * (WIDTH - 90),
+            startX: 0,
+            y: -25,
+            speed: 155
+        };
+        healthPickup.startX = healthPickup.x;
+        state = "pickup";
+        updateHud();
+        showToast(sectorBonus ? `ROUND CLEAR · +${reward} CREDITS · +${sectorBonus} SECTOR BONUS` : `ROUND CLEAR · +${reward} CREDITS · HEALTH DROP`);
+    }
+
+    function finishRoundTransition() {
         if (round < 5) {
-            save();
             round += 1;
-            showToast(`ROUND CLEAR · +${reward} CREDITS`);
             beginRound();
+            state = "playing";
             updateHud();
             return;
         }
-        const sectorBonus = sector * 50;
-        coins += sectorBonus;
-        save();
         if (sector >= 10) {
             state = "victory";
             updateHud();
-            showOverlay("ORBIT <span>SECURED</span>", `All 10 sectors cleared. ${kills} hostile pilots down, a ${sectorBonus}-credit final-sector bonus, and ${coins.toLocaleString()} credits in your account.`, "MISSION COMPLETE", `<button class="primary-button" data-action="restart">PLAY AGAIN</button>`, "Your upgrades and credits are saved.");
+            showOverlay("ORBIT <span>SECURED</span>", `All 10 sectors cleared. ${kills} hostile pilots down and ${coins.toLocaleString()} credits in your account.`, "MISSION COMPLETE", `<button class="primary-button" data-action="restart">PLAY AGAIN</button>`, "Your upgrades and credits are saved.");
             return;
         }
+        const completedSector = sector;
+        const sectorBonus = completedSector * 50;
         sector += 1;
         round = 1;
         state = "intermission";
         updateHud();
-        showOverlay("SECTOR <span>CLEARED</span>", `Sector ${sector - 1} secured. You earned a ${sectorBonus}-credit sector bonus. The next sector hits harder.`, "FLIGHT REPORT", `<button class="primary-button" data-action="continue">NEXT SECTOR</button>`, `Round reward: ${reward} credits · Sector bonus: ${sectorBonus}`);
+        showOverlay("SECTOR <span>CLEARED</span>", `Sector ${completedSector} secured. You earned a ${sectorBonus}-credit sector bonus. The next sector hits harder.`, "FLIGHT REPORT", `<button class="primary-button" data-action="continue">NEXT SECTOR</button>`, `Your health gear is collected · +${sectorBonus} sector credits`);
     }
 
     function burst(x, y, color, count) {
@@ -585,6 +634,7 @@
         drawBackground(time);
         enemies.forEach((enemy) => drawShip(enemy.x, enemy.y, false, time, false));
         if (player) drawShip(player.x, player.y, true, time, state === "playing" && player.invulnerable > 0);
+        if (healthPickup) drawHealthPickup(time);
 
         bullets.forEach((bullet) => {
             ctx.save();
@@ -613,6 +663,48 @@
             ctx.beginPath(); ctx.ellipse(player.x, player.y, 27, 31, 0, 0, Math.PI * 2); ctx.stroke();
             ctx.globalAlpha = 1;
         }
+    }
+
+    function drawHealthPickup(time) {
+        const pulse = 1 + Math.sin(time / 130) * .08;
+        ctx.save();
+        ctx.translate(healthPickup.x, healthPickup.y);
+        ctx.scale(pulse, pulse);
+        ctx.shadowBlur = 22;
+        ctx.shadowColor = "#ffd76b";
+        ctx.fillStyle = "rgba(255, 215, 107, .16)";
+        ctx.beginPath(); ctx.arc(0, 0, 27, 0, Math.PI * 2); ctx.fill();
+        ctx.rotate(time / 900);
+        ctx.fillStyle = "#ffda79";
+        ctx.strokeStyle = "#fff1bd";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let tooth = 0; tooth < 8; tooth++) {
+            const base = tooth * Math.PI / 4;
+            [[12, 0], [17, .08], [17, .31], [12, .39]].forEach(([radius, offset], index) => {
+                const angle = base + offset;
+                const x = Math.cos(angle) * radius;
+                const y = Math.sin(angle) * radius;
+                if (tooth === 0 && index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            });
+        }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#182033";
+        ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#182033";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(-2, 0); ctx.lineTo(2, 0); ctx.moveTo(0, -2); ctx.lineTo(0, 2); ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.font = "700 10px sans-serif";
+        ctx.shadowColor = "#ffd76b";
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = "#fff0b0";
+        ctx.fillText("+25 HP", healthPickup.x, healthPickup.y + 32);
+        ctx.restore();
     }
 
     function frame(time) {
