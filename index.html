@@ -3,11 +3,110 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+    <meta name="theme-color" content="#070914">
+    <title>Neon Orbit — Arcade survival</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
-    <script src="script.js" defer ></script>"
+    <script src="script.js" defer></script>
 </head>
 <body>
-    
+    <main class="app-shell">
+        <header class="topbar">
+            <a class="brand" href="#" aria-label="Neon Orbit home">
+                <span class="brand-mark" aria-hidden="true">✦</span>
+                <span>NEON<span class="brand-light">ORBIT</span></span>
+            </a>
+            <div class="topbar-right">
+                <span class="pilot-label"><span class="status-dot"></span> PILOT ONLINE</span>
+                <button class="icon-button" id="sound-toggle" type="button" aria-label="Toggle sound" title="Toggle sound">♫</button>
+            </div>
+        </header>
+
+        <section class="game-layout" aria-label="Neon Orbit arcade game">
+            <div class="game-column">
+                <div class="hud">
+                    <div class="hud-card level-card">
+                        <span class="hud-label">SECTOR</span>
+                        <span class="hud-value"><span id="sector-value">01</span><span class="hud-divider">/</span>10</span>
+                    </div>
+                    <div class="hud-card round-card">
+                        <span class="hud-label">ROUND</span>
+                        <span class="hud-value"><span id="round-value">01</span><span class="hud-divider">/</span>05</span>
+                    </div>
+                    <div class="hud-card health-card">
+                        <span class="hud-label">HULL INTEGRITY</span>
+                        <span class="health-hearts" id="health-hearts" aria-label="3 lives">♥ ♥ ♥</span>
+                    </div>
+                    <div class="hud-card coin-card">
+                        <span class="hud-label">CREDITS</span>
+                        <span class="hud-value coin-value"><span class="coin-icon">◈</span><span id="coin-value">0</span></span>
+                    </div>
+                </div>
+
+                <div class="canvas-frame">
+                    <canvas id="game-canvas" width="960" height="540" aria-label="Game field. Move with A and D, fire with Space."></canvas>
+                    <div class="canvas-vignette" aria-hidden="true"></div>
+                    <div class="overlay" id="game-overlay">
+                        <div class="overlay-content" id="overlay-content"></div>
+                    </div>
+                    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+                </div>
+
+                <div class="game-footer">
+                    <div class="objective">
+                        <span class="objective-icon">◎</span>
+                        <span><strong id="objective-title">READY FOR LAUNCH?</strong><small id="objective-copy">Clear every round. Make it out alive.</small></span>
+                    </div>
+                    <div class="controls">
+                        <span class="keycap">A</span><span class="keycap">D</span><span class="control-copy">MOVE</span>
+                        <span class="keycap space-key">SPACE</span><span class="control-copy">FIRE</span>
+                    </div>
+                </div>
+            </div>
+
+            <aside class="side-panel">
+                <section class="panel-card mission-card">
+                    <div class="panel-heading">
+                        <div><span class="eyebrow">YOUR MISSION</span><h2>Survive the<br>orbit.</h2></div>
+                        <span class="orbit-icon" aria-hidden="true"><i></i></span>
+                    </div>
+                    <p>Hostile pilots are closing in. Take them down before they breach your hull.</p>
+                    <div class="progress-label"><span>FLIGHT PROGRESS</span><span id="progress-label">0 / 50</span></div>
+                    <div class="progress-track"><span id="progress-bar"></span></div>
+                    <div class="mission-stats"><span>ENEMIES DOWN</span><strong id="kills-value">0</strong></div>
+                </section>
+
+                <section class="panel-card shop-card">
+                    <div class="shop-heading">
+                        <div><span class="eyebrow">HANGAR · UPGRADES</span><h2>Ship upgrades</h2></div>
+                        <span class="shop-credit"><span>◈</span> <b id="shop-coins">0</b></span>
+                    </div>
+                    <div class="upgrade-list">
+                        <button class="upgrade-item" data-upgrade="weapon" type="button">
+                            <span class="upgrade-icon weapon-icon">⌁</span>
+                            <span class="upgrade-info"><strong>Pulse cannon</strong><small id="weapon-level">LV 1 · Sharper shots</small></span>
+                            <span class="upgrade-cost"><b id="weapon-cost">30</b><small>◈</small></span>
+                        </button>
+                        <button class="upgrade-item" data-upgrade="engine" type="button">
+                            <span class="upgrade-icon engine-icon">⌁</span>
+                            <span class="upgrade-info"><strong>Ion engine</strong><small id="engine-level">LV 1 · Faster flight</small></span>
+                            <span class="upgrade-cost"><b id="engine-cost">25</b><small>◈</small></span>
+                        </button>
+                        <button class="upgrade-item" data-upgrade="hull" type="button">
+                            <span class="upgrade-icon hull-icon">⬡</span>
+                            <span class="upgrade-info"><strong>Reinforced hull</strong><small id="hull-level">LV 1 · +1 starting life</small></span>
+                            <span class="upgrade-cost"><b id="hull-cost">40</b><small>◈</small></span>
+                        </button>
+                    </div>
+                    <p class="shop-note">Upgrades persist between flights.</p>
+                </section>
+
+                <div class="tip-card"><span>✦</span><p><strong>FLIGHT TIP</strong><br>Keep moving. Enemies aim at where you are.</p></div>
+            </aside>
+        </section>
+        <footer class="page-footer"><span>NEON ORBIT <span class="footer-dot">·</span> ARCADE SURVIVAL</span><span>10 SECTORS <span class="footer-dot">/</span> 50 ROUNDS</span></footer>
+    </main>
 </body>
 </html>
