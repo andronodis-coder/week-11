@@ -36,8 +36,9 @@
                         <span class="hud-value"><span id="round-value">01</span><span class="hud-divider">/</span>05</span>
                     </div>
                     <div class="hud-card health-card">
-                        <span class="hud-label">HULL INTEGRITY</span>
-                        <span class="health-hearts" id="health-hearts" aria-label="3 lives">♥ ♥ ♥</span>
+                        <span class="hud-label">SHIP HEALTH</span>
+                        <span class="health-readout"><strong id="health-value">100</strong><small id="health-maximum">/ 100 HP</small></span>
+                        <span class="health-bar" role="progressbar" aria-label="Ship health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span class="health-bar-fill" id="health-bar-fill"></span></span>
                     </div>
                     <div class="hud-card coin-card">
                         <span class="hud-label">CREDITS</span>
@@ -73,6 +74,7 @@
                         <span class="orbit-icon" aria-hidden="true"><i></i></span>
                     </div>
                     <p>Hostile pilots are closing in. Take them down before they breach your hull.</p>
+                    <div class="environment-label"><span>SECTOR ENVIRONMENT</span><strong id="environment-value">ORBITAL DRIFT</strong></div>
                     <div class="progress-label"><span>FLIGHT PROGRESS</span><span id="progress-label">0 / 50</span></div>
                     <div class="progress-track"><span id="progress-bar"></span></div>
                     <div class="mission-stats"><span>ENEMIES DOWN</span><strong id="kills-value">0</strong></div>
@@ -96,11 +98,15 @@
                         </button>
                         <button class="upgrade-item" data-upgrade="hull" type="button">
                             <span class="upgrade-icon hull-icon">⬡</span>
-                            <span class="upgrade-info"><strong>Reinforced hull</strong><small id="hull-level">LV 1 · +1 starting life</small></span>
+                            <span class="upgrade-info"><strong>Reinforced hull</strong><small id="hull-level">LV 1 · +15 max HP</small></span>
                             <span class="upgrade-cost"><b id="hull-cost">40</b><small>◈</small></span>
                         </button>
                     </div>
-                    <p class="shop-note">Upgrades persist between flights.</p>
+                    <div class="design-shop">
+                        <div class="design-heading"><span class="eyebrow">SHIP DESIGNS</span><span class="design-hint">BUY &amp; EQUIP</span></div>
+                        <div class="design-list" id="design-list"></div>
+                    </div>
+                    <p class="shop-note">Upgrades and designs persist between flights.</p>
                 </section>
 
                 <div class="tip-card"><span>✦</span><p><strong>FLIGHT TIP</strong><br>Keep moving. Enemies aim at where you are.</p></div>

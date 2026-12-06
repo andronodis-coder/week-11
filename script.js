@@ -14,17 +14,33 @@
     const upgradeDefaults = { weapon: 1, engine: 1, hull: 1 };
     const upgradeCosts = { weapon: 30, engine: 25, hull: 40 };
     const maxUpgrade = 5;
+    const shipDesigns = {
+        ion: { name: "Ion Blue", cost: 0, color: "#70f3f5", fill: "#101c39", glass: "#b9ffff", engine: "#5ff7ff" },
+        solar: { name: "Solar Flare", cost: 60, color: "#ffb454", fill: "#36221d", glass: "#fff0a8", engine: "#ff7955" },
+        nova: { name: "Nova Pink", cost: 110, color: "#ff70c8", fill: "#32172f", glass: "#ffd1f2", engine: "#f04bb5" },
+        phantom: { name: "Phantom", cost: 180, color: "#ae91ff", fill: "#201a3e", glass: "#e5d6ff", engine: "#8a6cff" }
+    };
+    const environments = [
+        { name: "ORBITAL DRIFT", top: "#090d20", middle: "#0b1021", bottom: "#080b17", grid: "98,122,176", star: "#bfecff", glow: "27,55,96", effect: "orbit" },
+        { name: "CRIMSON NEBULA", top: "#1a0b22", middle: "#180e25", bottom: "#0b0b1c", grid: "183,91,157", star: "#ffd2f1", glow: "134,39,103", effect: "nebula" },
+        { name: "ASTEROID BELT", top: "#101a20", middle: "#101923", bottom: "#090e18", grid: "105,154,158", star: "#c5fff0", glow: "28,91,91", effect: "asteroids" },
+        { name: "SOLAR FRONT", top: "#21131b", middle: "#1c1421", bottom: "#0c0c19", grid: "205,126,77", star: "#ffe2b5", glow: "142,67,35", effect: "solar" },
+        { name: "FROST EXPANSE", top: "#0a1929", middle: "#0b1c2a", bottom: "#080e1d", grid: "98,172,211", star: "#d8f6ff", glow: "43,112,159", effect: "frost" }
+    ];
     let saved = loadSave();
     let coins = saved.coins;
     let upgrades = saved.upgrades;
+    let ownedDesigns = saved.ownedDesigns;
+    let selectedDesign = saved.selectedDesign;
     let sector = 1;
     let round = 1;
     let kills = 0;
     let roundsCompleted = 0;
     let roundKills = 0;
     let roundGoal = 4;
-    let lives = 3;
+    let health = 100 + (upgrades.hull - 1) * 15;
     let player;
+    let environmentIndex = 0;
     let bullets = [];
     let enemyBullets = [];
     let enemies = [];
@@ -41,14 +57,23 @@
     function loadSave() {
         try {
             const raw = localStorage.getItem(STORAGE_KEY);
-            if (!raw) return { coins: 0, upgrades: { ...upgradeDefaults } };
+            if (!raw) return { coins: 0, upgrades: { ...upgradeDefaults }, ownedDesigns: ["ion"], selectedDesign: "ion" };
             const data = JSON.parse(raw);
             const loaded = { ...upgradeDefaults };
             Object.keys(loaded).forEach((key) => {
                 const value = Number(data.upgrades && data.upgrades[key]);
                 if (Number.isInteger(value)) loaded[key] = Math.max(1, Math.min(maxUpgrade, value));
             });
-            return { coins: Math.max(0, Math.floor(Number(data.coins) || 0)), upgrades: loaded };
+            const owned = Array.isArray(data.ownedDesigns) ?
+                data.ownedDesigns.filter((id) => Object.prototype.hasOwnProperty.call(shipDesigns, id)) : [];
+            if (!owned.includes("ion")) owned.push("ion");
+            const selected = owned.includes(data.selectedDesign) ? data.selectedDesign : "ion";
+            return {
+                coins: Math.max(0, Math.floor(Number(data.coins) || 0)),
+                upgrades: loaded,
+                ownedDesigns: owned,
+                selectedDesign: selected
+            };
         } catch (error) {
             console.warn("Could not load Neon Orbit save data.", error);
             return { coins: 0, upgrades: { ...upgradeDefaults } };
@@ -57,7 +82,7 @@
 
     function save() {
         try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify({ coins, upgrades }));
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ coins, upgrades, ownedDesigns, selectedDesign }));
         } catch (error) {
             console.warn("Could not save Neon Orbit progress.", error);
             showToast("PROGRESS COULD NOT BE SAVED");
@@ -82,9 +107,17 @@
         document.getElementById("kills-value").textContent = String(kills);
         document.getElementById("progress-label").textContent = `${roundsCompleted} / 50`;
         document.getElementById("progress-bar").style.width = `${roundsCompleted / 50 * 100}%`;
-        document.getElementById("health-hearts").innerHTML = Array.from({ length: player ? player.maxLives : 3 }, (_, index) =>
-            `<span class="${index >= lives ? "lost" : ""}">♥</span>`).join(" ");
-        document.getElementById("health-hearts").setAttribute("aria-label", `${lives} lives`);
+        const maxHealth = player ? player.maxHealth : 100 + (upgrades.hull - 1) * 15;
+        const healthPercent = Math.max(0, health / maxHealth * 100);
+        document.getElementById("health-value").textContent = String(Math.ceil(health));
+        document.getElementById("health-maximum").textContent = `/ ${maxHealth} HP`;
+        const healthBar = document.getElementById("health-bar-fill");
+        healthBar.style.width = `${healthPercent}%`;
+        healthBar.classList.toggle("warning", healthPercent <= 60 && healthPercent > 30);
+        healthBar.classList.toggle("danger", healthPercent <= 30);
+        healthBar.parentElement.setAttribute("aria-valuemax", String(maxHealth));
+        healthBar.parentElement.setAttribute("aria-valuenow", String(Math.ceil(health)));
+        document.getElementById("environment-value").textContent = environments[environmentIndex].name;
 
         ["weapon", "engine", "hull"].forEach((name) => {
             const level = upgrades[name];
@@ -93,17 +126,34 @@
                 level >= maxUpgrade ? `LV ${level} · MAX LEVEL` :
                     name === "weapon" ? `LV ${level} · Sharper shots` :
                         name === "engine" ? `LV ${level} · Faster flight` : `LV ${level} · +1 starting life`;
+            if (name === "hull" && level < maxUpgrade) {
+                document.getElementById(`${name}-level`).textContent = `LV ${level} · +15 max HP`;
+            }
             document.getElementById(`${name}-cost`).textContent = level >= maxUpgrade ? "MAX" : String(cost);
             const button = document.querySelector(`[data-upgrade="${name}"]`);
             button.disabled = level >= maxUpgrade || coins < cost;
             button.classList.toggle("maxed", level >= maxUpgrade);
         });
+        renderDesignShop();
         document.getElementById("objective-title").textContent =
             state === "playing" ? `DESTROY ${Math.max(0, roundGoal - roundKills)} MORE ${roundGoal - roundKills === 1 ? "PILOT" : "PILOTS"}` :
                 state === "ready" ? "READY FOR LAUNCH?" : "KEEP YOUR EYES UP";
         document.getElementById("objective-copy").textContent =
             state === "playing" ? `Sector ${sector} · Round ${round} of 5` :
                 state === "ready" ? "Clear every round. Make it out alive." : "Enemy fire is aimed at your position.";
+    }
+
+    function renderDesignShop() {
+        const list = document.getElementById("design-list");
+        list.innerHTML = Object.entries(shipDesigns).map(([id, design]) => {
+            const owned = ownedDesigns.includes(id);
+            const equipped = selectedDesign === id;
+            const actionLabel = equipped ? "EQUIPPED" : owned ? "EQUIP" : `${design.cost} ◈`;
+            return `<button class="design-item${equipped ? " equipped" : ""}" type="button" data-design="${id}" style="--design-color:${design.color}" ${!owned && coins < design.cost ? "disabled" : ""} aria-label="${owned ? `${equipped ? "Equipped" : "Equip"} ${design.name}` : `Buy ${design.name} for ${design.cost} credits`}">
+                <span class="design-swatch" aria-hidden="true"></span>
+                <span class="design-copy"><strong>${design.name}</strong><small>${actionLabel}</small></span>
+            </button>`;
+        }).join("");
     }
 
     function showToast(message) {
@@ -138,6 +188,7 @@
     }
 
     function beginRound() {
+        environmentIndex = roundsCompleted % environments.length;
         roundKills = 0;
         roundGoal = 3 + sector + round;
         spawnClock = .45;
@@ -151,11 +202,11 @@
             width: 34,
             height: 39,
             speed: 300 + (upgrades.engine - 1) * 35,
-            maxLives: 2 + upgrades.hull,
+            maxHealth: 100 + (upgrades.hull - 1) * 15,
             fireCooldown: 0,
             invulnerable: 1.25
         };
-        lives = player.maxLives;
+        health = player.maxHealth;
         updateHud();
     }
 
@@ -169,11 +220,25 @@
         updateHud();
         showToast(`${name === "weapon" ? "PULSE CANNON" : name === "engine" ? "ION ENGINE" : "HULL"} UPGRADED`);
         if (state === "playing" && name === "hull") {
-            player.maxLives += 1;
-            lives += 1;
+            player.maxHealth += 15;
+            health += 15;
             updateHud();
         }
         if (state === "playing" && name === "engine") player.speed += 35;
+    }
+
+    function buyDesign(id) {
+        const design = shipDesigns[id];
+        if (!design) return;
+        if (!ownedDesigns.includes(id)) {
+            if (coins < design.cost) return;
+            coins -= design.cost;
+            ownedDesigns.push(id);
+        }
+        selectedDesign = id;
+        save();
+        updateHud();
+        showToast(`${design.name.toUpperCase()} DESIGN EQUIPPED`);
     }
 
     function firePlayerShot() {
@@ -305,7 +370,7 @@
                 Math.abs(enemies[i].y - player.y) < (enemies[i].height + player.height) * .43) {
                 burst(enemies[i].x, enemies[i].y, "#ff6d9d", 12);
                 enemies.splice(i, 1);
-                loseLife();
+                takeDamage();
             }
         }
 
@@ -315,7 +380,7 @@
                 if (Math.abs(shot.x - player.x) < 20 && Math.abs(shot.y - player.y) < 22) {
                     enemyBullets.splice(i, 1);
                     burst(player.x, player.y, "#ff5b91", 10);
-                    loseLife();
+                    takeDamage();
                     break;
                 }
             }
@@ -324,12 +389,14 @@
         if (state === "playing" && roundKills >= roundGoal && enemies.length === 0) completeRound();
     }
 
-    function loseLife() {
-        lives -= 1;
+    function takeDamage() {
+        const damage = 2 + (sector - 1) * 2 + (round - 1);
+        health = Math.max(0, health - damage);
         player.invulnerable = 1.35;
         updateHud();
+        showToast(`-${damage} HP`);
         if (soundEnabled) tone(105, .22, "sawtooth", .06);
-        if (lives <= 0) {
+        if (health <= 0) {
             state = "gameover";
             showOverlay("SHIP <span>DOWN</span>", `You reached sector ${sector}, round ${round}. Every pilot you took down earned you credits.`, "FLIGHT ENDED", `<button class="primary-button" data-action="restart">FLY AGAIN</button>`, "Your upgrades and credits are saved.");
         }
@@ -339,6 +406,7 @@
         const reward = 10 + sector * 4 + round * 2;
         coins += reward;
         roundsCompleted += 1;
+        environmentIndex = roundsCompleted % environments.length;
         if (soundEnabled) tone(720, .2, "sine", .055);
         if (round < 5) {
             save();
@@ -376,14 +444,16 @@
     }
 
     function drawBackground(time) {
+        const theme = environments[environmentIndex];
         const gradient = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-        gradient.addColorStop(0, "#090d20");
-        gradient.addColorStop(.58, "#0b1021");
-        gradient.addColorStop(1, "#080b17");
+        gradient.addColorStop(0, theme.top);
+        gradient.addColorStop(.58, theme.middle);
+        gradient.addColorStop(1, theme.bottom);
         ctx.fillStyle = gradient;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        drawEnvironmentEffect(time, theme);
         ctx.save();
-        ctx.strokeStyle = "rgba(98, 122, 176, .055)";
+        ctx.strokeStyle = `rgba(${theme.grid}, .07)`;
         ctx.lineWidth = 1;
         const gridOffset = (time * .012) % 46;
         for (let y = -46 + gridOffset; y < HEIGHT; y += 46) {
@@ -395,15 +465,83 @@
         ctx.restore();
         stars.forEach((star) => {
             ctx.globalAlpha = star.alpha * (.7 + Math.sin(time / 650 + star.x) * .3);
-            ctx.fillStyle = "#bfecff";
+            ctx.fillStyle = theme.star;
             ctx.fillRect(star.x, star.y, star.size, star.size);
         });
         ctx.globalAlpha = 1;
         const glow = ctx.createRadialGradient(WIDTH * .5, HEIGHT * .44, 5, WIDTH * .5, HEIGHT * .44, 370);
-        glow.addColorStop(0, "rgba(27, 55, 96, .18)");
-        glow.addColorStop(1, "rgba(12, 18, 38, 0)");
+        glow.addColorStop(0, `rgba(${theme.glow}, .22)`);
+        glow.addColorStop(1, `rgba(${theme.glow}, 0)`);
         ctx.fillStyle = glow;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    }
+
+    function drawEnvironmentEffect(time, theme) {
+        ctx.save();
+        if (theme.effect === "orbit") {
+            ctx.translate(755, 145);
+            ctx.rotate(-.25);
+            ctx.strokeStyle = "rgba(106, 175, 229, .18)";
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.ellipse(0, 0, 112, 31, 0, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.ellipse(0, 0, 155, 44, 0, 0, Math.PI * 2); ctx.stroke();
+            const planet = ctx.createRadialGradient(-12, -14, 4, 0, 0, 48);
+            planet.addColorStop(0, "rgba(116, 179, 231, .23)");
+            planet.addColorStop(1, "rgba(47, 76, 128, .02)");
+            ctx.fillStyle = planet;
+            ctx.beginPath(); ctx.arc(0, 0, 48, 0, Math.PI * 2); ctx.fill();
+        } else if (theme.effect === "nebula") {
+            [[250, 190, 195, "rgba(230, 48, 132, .15)"], [720, 345, 240, "rgba(111, 58, 206, .17)"]].forEach(([x, y, radius, color]) => {
+                const cloud = ctx.createRadialGradient(x, y, 4, x, y, radius);
+                cloud.addColorStop(0, color);
+                cloud.addColorStop(1, "rgba(0, 0, 0, 0)");
+                ctx.fillStyle = cloud;
+                ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+            });
+        } else if (theme.effect === "asteroids") {
+            for (let i = 0; i < 17; i++) {
+                const x = (i * 193 + 75) % WIDTH;
+                const y = (i * 137 + 28) % HEIGHT;
+                const radius = 8 + (i * 11 % 17);
+                ctx.fillStyle = "rgba(116, 143, 148, .12)";
+                ctx.strokeStyle = "rgba(159, 200, 190, .19)";
+                ctx.beginPath();
+                for (let point = 0; point < 7; point++) {
+                    const angle = point / 7 * Math.PI * 2;
+                    const edge = radius * (.72 + ((i + point * 3) % 5) * .07);
+                    const px = x + Math.cos(angle) * edge;
+                    const py = y + Math.sin(angle) * edge * .72;
+                    if (point === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                }
+                ctx.closePath(); ctx.fill(); ctx.stroke();
+            }
+        } else if (theme.effect === "solar") {
+            const sun = ctx.createRadialGradient(765, 120, 10, 765, 120, 175);
+            sun.addColorStop(0, "rgba(255, 202, 111, .36)");
+            sun.addColorStop(.25, "rgba(244, 117, 80, .16)");
+            sun.addColorStop(1, "rgba(244, 117, 80, 0)");
+            ctx.fillStyle = sun; ctx.fillRect(590, -55, 350, 350);
+            ctx.strokeStyle = "rgba(255, 187, 111, .15)";
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.ellipse(765, 120, 132, 30, -.15, 0, Math.PI * 2); ctx.stroke();
+        } else if (theme.effect === "frost") {
+            ctx.strokeStyle = "rgba(147, 222, 255, .17)";
+            ctx.lineWidth = 1.5;
+            for (let i = 0; i < 9; i++) {
+                const x = 70 + i * 112;
+                const y = (i * 83 + 55) % 380;
+                const height = 28 + i % 4 * 13;
+                ctx.beginPath();
+                ctx.moveTo(x, y - height);
+                ctx.lineTo(x + 9, y);
+                ctx.lineTo(x, y + height * .8);
+                ctx.lineTo(x - 9, y);
+                ctx.closePath();
+                ctx.fillStyle = "rgba(88, 174, 222, .045)";
+                ctx.fill(); ctx.stroke();
+            }
+        }
+        ctx.restore();
     }
 
     function drawShip(x, y, isPlayer, time, flicker) {
@@ -411,16 +549,18 @@
         ctx.save();
         ctx.translate(x, y);
         if (isPlayer) {
+            const design = shipDesigns[selectedDesign];
             const engine = ctx.createLinearGradient(0, 13, 0, 32);
-            engine.addColorStop(0, "rgba(95, 247, 255, .9)");
+            engine.addColorStop(0, design.engine);
             engine.addColorStop(1, "rgba(69, 108, 255, 0)");
             ctx.fillStyle = engine;
             ctx.beginPath(); ctx.moveTo(-6, 12); ctx.lineTo(0, 34 + Math.sin(time / 55) * 4); ctx.lineTo(6, 12); ctx.fill();
         }
-        const color = isPlayer ? "#70f3f5" : "#fa76be";
+        const design = isPlayer ? shipDesigns[selectedDesign] : null;
+        const color = isPlayer ? design.color : "#fa76be";
         ctx.shadowBlur = isPlayer ? 17 : 12;
         ctx.shadowColor = color;
-        ctx.fillStyle = isPlayer ? "#101c39" : "#27172d";
+        ctx.fillStyle = isPlayer ? design.fill : "#27172d";
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.7;
         ctx.beginPath();
@@ -436,7 +576,7 @@
         ctx.closePath();
         ctx.fill(); ctx.stroke();
         ctx.shadowBlur = 0;
-        ctx.fillStyle = isPlayer ? "#b9ffff" : "#ffb8e4";
+        ctx.fillStyle = isPlayer ? design.glass : "#ffb8e4";
         ctx.beginPath(); ctx.ellipse(0, isPlayer ? -4 : 4, 3.2, 6, 0, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
     }
@@ -467,9 +607,11 @@
         });
         ctx.globalAlpha = 1;
         if (state === "playing" && player && player.invulnerable > 0) {
-            ctx.strokeStyle = `rgba(106, 235, 255, ${.23 + Math.sin(time / 45) * .12})`;
+            ctx.globalAlpha = .23 + Math.sin(time / 45) * .12;
+            ctx.strokeStyle = shipDesigns[selectedDesign].color;
             ctx.lineWidth = 1.5;
             ctx.beginPath(); ctx.ellipse(player.x, player.y, 27, 31, 0, 0, Math.PI * 2); ctx.stroke();
+            ctx.globalAlpha = 1;
         }
     }
 
@@ -523,6 +665,11 @@
 
     document.querySelectorAll(".upgrade-item").forEach((button) => {
         button.addEventListener("click", () => buyUpgrade(button.dataset.upgrade));
+    });
+
+    document.getElementById("design-list").addEventListener("click", (event) => {
+        const button = event.target.closest("[data-design]");
+        if (button && !button.disabled) buyDesign(button.dataset.design);
     });
 
     document.getElementById("sound-toggle").addEventListener("click", (event) => {
